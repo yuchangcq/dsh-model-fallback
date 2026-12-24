@@ -1,0 +1,14 @@
+- insert:
+    - id: yuchangcq-model-fallback
+      name: '@yuchangcq/dsh-model-fallback'
+      config:
+        enabled: true
+        schemaVersion: 2
+        defaultRule:
+          enabled: true
+          maxSwitches: 2
+          targets:
+            - { provider: workbuddy, model: deepseek-v4.1-flash, reasoningEffort: max }
+            - { provider: deepseek-official, model: deepseek-flash }
+        # Only initial defaults. The user's own rules stay in the DSH settings layer.
+        rules: []

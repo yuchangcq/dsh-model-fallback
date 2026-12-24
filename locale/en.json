@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Model fallback",
+    "description": "Manage defaults, per-model rules and switch limits in Settings → Model fallback. Simulation runs locally. Switching continues in a new turn and may send history to another provider with extra charges. Turn off to prevent future switches."
+  }
+}

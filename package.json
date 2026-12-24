@@ -1,0 +1,67 @@
+{
+  "name": "@yuchangcq/dsh-model-fallback",
+  "version": "2.0.0",
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node ui/build.mjs",
+    "test": "node ui/build.mjs --check && node --check client.js && node --test test/*.test.mjs"
+  },
+  "description": "A DSH Settings page and bounded session fallback chain for unavailable model routes.",
+  "license": "MIT",
+  "author": "yuchangcq",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yuchangcq/dsh-model-fallback.git"
+  },
+  "homepage": "https://github.com/yuchangcq/dsh-model-fallback#readme",
+  "bugs": {
+    "url": "https://github.com/yuchangcq/dsh-model-fallback/issues"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "model-fallback",
+    "session",
+    "settings"
+  ],
+  "engines": {
+    "dsh": "^0.3.0-rc.4"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "feedback.js",
+    "fallback-policy.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "README.md",
+    "LICENSE",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  }
+}
