@@ -140,7 +140,7 @@ function pageFactory(form, loadCatalog, t) {
 
 export const clientPlugin = {
   name: '@yuchangcq/dsh-model-fallback',
-  inject: ['slots', 'locale', 'configForms', 'remote', 'remote.models'],
+  inject: ['slots', 'locale', 'configForms', 'remote', 'remote:models'],
   apply(ctx) {
     const ns = 'settings.modelFallbackYuchangcq'
     ctx.effect(() => ctx.locale.register(ns, dictionaries), 'model-fallback: settings copy')

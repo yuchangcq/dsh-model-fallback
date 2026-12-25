@@ -46,7 +46,11 @@ async function harness({ fallbacks = FALLBACKS, maxFallbacksPerChain = 3, retry 
       calls.push(options.model)
       assert.equal(options.provider, 'fake')
       if (failModels.includes(options.model)) {
-        yield { type: 'finish', reason: { kind: 'error', failure: { code: failures[options.model] ?? 'SERVER', message: `${options.model} down` } } }
+        const failure = failures[options.model]
+        const detail = typeof failure === 'object' && failure !== null
+          ? failure
+          : { code: failure ?? 'SERVER', message: `${options.model} down` }
+        yield { type: 'finish', reason: { kind: 'error', failure: detail } }
         return
       }
       const text = `${options.model}:` + options.messages.filter(m => m.role === 'user').map(m => textOf(m.content)).join('|')
@@ -237,6 +241,25 @@ for (const [label, policy, expected, extra] of cases) scenarios.push([`V2 ${labe
     assert.equal(h.agent.inbox.nextTurn.length,0)
   } finally { await h.close() }
 }])
+scenarios.push(['V2 upstream outage PI_AI_ERROR without HTTP status triggers configured backup', async () => {
+  const failure = { code: 'PI_AI_ERROR', message: 'upstream_error: Upstream service temporarily unavailable', requestId: 'req-outage' }
+  const h = await harness({ policy: v2([rule('a', ['b'], { maxSwitches: 1 })]), failModels: ['a'], failures: { a: failure } })
+  try {
+    await h.send('continue after outage')
+    assert.deepEqual(h.calls, ['a', 'b'])
+    assert.equal(h.agent.model.current().model, 'b')
+    assert.match(h.texts().at(-1), /^b:.*continue after outage/)
+  } finally { await h.close() }
+}])
+scenarios.push(['V2 unrelated PI_AI_ERROR stays terminal', async () => {
+  const failure = { code: 'PI_AI_ERROR', message: 'upstream_error: invalid response', requestId: 'req-other' }
+  const h = await harness({ policy: v2([rule('a', ['b'], { maxSwitches: 1 })]), failModels: ['a'], failures: { a: failure } })
+  try {
+    await h.send('should not switch')
+    assert.deepEqual(h.calls, ['a'])
+    assert.equal(h.agent.model.current().model, 'a')
+  } finally { await h.close() }
+}])
 scenarios.push(['V2 success resets the budget for a later failure', async () => {
   const h = await harness({policy:v2([rule('a',['b'],{maxSwitches:1}),rule('b',['c'],{maxSwitches:1})])})
   try {
@@ -246,6 +269,14 @@ scenarios.push(['V2 success resets the budget for a later failure', async () => 
     assert.deepEqual(h.calls,['a','b','b','c'])
     assert.equal(h.agent.model.current().model,'c')
     assert.equal(h.texts().length,2)
+  } finally { await h.close() }
+}])
+scenarios.push(['successful request finishes on the first attempt even with always retry', async () => {
+  const h = await harness({ retry: { mode: 'always' }, failModels: [] })
+  try {
+    await h.send('once')
+    assert.deepEqual(h.calls, ['a'])
+    assert.match(h.texts().at(-1), /^a:once/)
   } finally { await h.close() }
 }])
 const deadline = setTimeout(() => { console.error('FAIL integration deadline'); process.exit(1) }, 15000)

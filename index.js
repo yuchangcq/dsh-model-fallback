@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { installFeedback } from './feedback.js'
 import {
   DEFAULT_CONTINUATION_PROMPT, DEFAULT_FAILURE_CODES, MAX_SWITCHES, standardDefault,
-  isConfiguredFailure, sameRoute, normalizePolicy, resolvePlan, canSwitch,
+  isConfiguredFailure, normalizedFailureCode, sameRoute, normalizePolicy, resolvePlan, canSwitch,
 } from './fallback-policy.js'
 
 export const name = 'model-fallback'
@@ -204,10 +204,11 @@ export function apply(ctx, config = {}) {
 
   // Built-in retries remain authoritative for normal policies. Always-mode
   // would retry forever, so take ownership for failures this chain can serve.
-  ctx.on('agent/request-error', async ({ agent, provider, failure, signal, retryPolicy, turn, step }, next) => {
-    if (signal.aborted) return next()
+  ctx.on('agent/request-finish', async ({ agent, config: callConfig, reason, signal, retryPolicy, turn, step }, next) => {
+    if ((reason.kind !== 'error' && reason.kind !== 'aborted') || signal.aborted) return next()
+    const failure = reason.failure
     const header = agent.session.requestHeader()
-    if (header?.config?.provider !== provider) return next()
+    if (header?.config?.provider !== callConfig.provider) return next()
     const route = routeOfHeader(header)
     const policy = readPolicy(config)
     const state = stateOf(agent)
@@ -222,7 +223,7 @@ export function apply(ctx, config = {}) {
   }, { prepend: true })
 
   // One terminal failure hook covers stream failures, exhausted retries and
-  // preparation errors that never reached agent/request-error.
+  // preparation errors that never reached agent/request-finish.
   ctx.on('agent/error', ({ agent, turn, step, error }) => {
     if (lifetime.signal.aborted) return
     const state = states.get(agent.session)
@@ -247,7 +248,7 @@ export function apply(ctx, config = {}) {
       if (!plan.limit) return
       chain = { source: route, plan, key: policy.key, cursor: 0, used: 0, defaultUsed: 0, details: [] }
     }
-    chain.code = String(failure.code).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 56)
+    chain.code = String(normalizedFailureCode(failure)).replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 56)
     chain.details.push(`${route.provider}/${route.model} · ${chain.code}`)
     if (!isConfiguredFailure(failure, chain.plan.codes)) {
       if (failure.code !== 'ABORTED') feedback(state, chain, 'stopped')

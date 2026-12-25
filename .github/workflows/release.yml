@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      asset: ${{ steps.pack.outputs.asset }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require an approved mainline tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+          TAG_COMMIT="$(git rev-parse "$GITHUB_REF_NAME^{commit}")"
+          test "$TAG_COMMIT" = "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check release toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e "const semver=(v)=>v.split('.').map(Number); if(semver(process.versions.node)[0]<22 || (semver(process.versions.node)[0]===22 && semver(process.versions.node)[1]<14)) process.exit(1)"
+          node -e "const v=require('child_process').execFileSync('npm',['--version'],{encoding:'utf8'}).trim().split('.').map(Number); if(v[0]<11 || (v[0]===11 && v[1]<5) || (v[0]===11 && v[1]===5 && v[2]<1)) { console.error('npm >= 11.5.1 required'); process.exit(1); }"
+      - name: Verify version matches the tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          test "$GITHUB_REF_NAME" = "v$VERSION"
+          if printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then :; else echo 'Only stable x.y.z releases are allowed'; exit 1; fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Install and test the approved tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f package-lock.json ]; then
+            npm ci --ignore-scripts --no-audit --no-fund
+          else
+            npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+          fi
+          npm run build --if-present
+          git diff --exit-code
+          npm test
+      - name: Stage the single tarball to publish
+        id: pack
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGE="$RUNNER_TEMP/release-stage"
+          mkdir -p "$STAGE"
+          npm pack --ignore-scripts --json --pack-destination "$STAGE" > "$STAGE/pack.json"
+          node - <<'NODE'
+          const fs=require('fs'); const path=require('path');
+          const suffix=process.env.GITHUB_REF_NAME.slice(1);
+          const dir=path.join(process.env.RUNNER_TEMP,'release-stage');
+          const list=JSON.parse(fs.readFileSync(path.join(dir,'pack.json'),'utf8'));
+          if(list.length!==1) throw Error('expected one packed tarball');
+          const file=path.join(dir,list[0].filename);
+          if(!fs.existsSync(file) || !path.basename(file).endsWith('-' + suffix + '.tgz')) throw Error('unexpected tarball filename');
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,'asset='+file+'\n');
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'Staged '+path.basename(file)+' ('+fs.statSync(file).size+' bytes)\n');
+          NODE
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: ${{ steps.pack.outputs.asset }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    environment:
+      name: npm-release
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-${{ github.ref_name }}
+          path: ${{ runner.temp }}/release-download
+      - name: Publish to npm only if this exact version is absent
+        env:
+          NPM_CONFIG_PROVENANCE: 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TGZ="$(find "$RUNNER_TEMP/release-download" -maxdepth 1 -name '*.tgz' -type f)"
+          test "$(printf '%s\n' "$TGZ" | wc -l)" -eq 1
+          node .github/scripts/release-gate.mjs npm-publish "$TGZ"
+      - name: Create or complete the matching GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TGZ="$(find "$RUNNER_TEMP/release-download" -maxdepth 1 -name '*.tgz' -type f)"
+          node .github/scripts/release-gate.mjs github-release "$TGZ" "$GITHUB_REF_NAME"
+      - name: Verify both public channels serve the identical tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          TGZ="$(find "$RUNNER_TEMP/release-download" -maxdepth 1 -name '*.tgz' -type f)"
+          node .github/scripts/release-gate.mjs readback "$TGZ"

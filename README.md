@@ -2,15 +2,23 @@
 
 DeepSeek Harness（DSH）插件。模型请求因服务异常、超时、限流、鉴权、额度或模型不可用而失败时，在**同一会话**选择备用模型继续完成任务，并在 DSH 设置中提供集中的降级策略页。
 
-> 需要 DSH `0.3.0-rc.4` 或兼容的 `0.3.x` 版本。
+> **2.0.2 需要 DSH `0.4.0-alpha.1` 或满足 `^0.4.0-alpha.1` 的宿主版本。** DSH 0.3 用户应继续使用 `2.0.0`。
+
+本版适配 DSH 0.4 的 `agent/request-finish` 与 `remote:models`，并在策略允许时处理已知的上游暂时不可用错误。普通 `PI_AI_ERROR` 不会仅因错误文本存在而自动降级。
 
 ## 安装
 
+推荐从 npm 安装固定版本：
+
 ```powershell
-dsh plugin --profile desktop add @yuchangcq/dsh-model-fallback@2.0.0
+dsh plugin --profile desktop add @yuchangcq/dsh-model-fallback@2.0.2
 ```
 
+如果 npm 不可达，可到 [GitHub Release](https://github.com/yuchangcq/dsh-model-fallback/releases/tag/v2.0.2) 下载同版本的 `.tgz`，再运行 `dsh plugin --profile desktop add ./yuchangcq-dsh-model-fallback-2.0.2.tgz`。不同网络的访问情况可能不同。
+
 把 `desktop` 换成你实际使用的 DSH profile。安装后打开 **设置 → 模型自动降级** 配置策略；也可在插件列表启用、停用或卸载。
+
+从旧公开版升级前建议备份插件设置。若已启用本地开发版，应先停用它，不要同时启用两个版本。
 
 ## 功能
 

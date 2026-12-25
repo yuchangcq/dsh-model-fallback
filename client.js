@@ -30,6 +30,7 @@ const DEFAULT_FAILURE_CODES = Object.freeze([
   'QUOTA',
   'RATE_LIMIT',
   'SERVER',
+  'UPSTREAM_UNAVAILABLE',
   'TIMEOUT',
   'TRANSPORT',
   'STREAM_CLOSED',
@@ -45,13 +46,27 @@ function sameRoute(left, right) {
   return !!left && !!right && left.provider === right.provider && left.model === right.model
 }
 
+const UPSTREAM_UNAVAILABLE_MESSAGE = /^(?:upstream_error:\s*)?Upstream service temporarily unavailable(?:\b|$)/i
+
+/**
+ * Normalize structured provider failures to the codes understood by policy.
+ * PI_AI_ERROR can wrap a definite HTTP status or a Codex upstream outage
+ * without a status. Only the known upstream-outage envelope is treated as
+ * UPSTREAM_UNAVAILABLE; arbitrary PI_AI_ERROR text is not a switch signal.
+ */
+function normalizedFailureCode(failure) {
+  if (!failure) return undefined
+  if (failure.code !== 'PI_AI_ERROR') return failure.code
+  if (Number.isInteger(failure.status)) return `HTTP_${failure.status}`
+  if (typeof failure.message === 'string' && UPSTREAM_UNAVAILABLE_MESSAGE.test(failure.message.trim())) {
+    return 'UPSTREAM_UNAVAILABLE'
+  }
+  return failure.code
+}
+
 function isConfiguredFailure(failure, failureCodes) {
   if (!failure || BLOCKED_CODES.includes(failure.code)) return false
-  // The Responses adapter uses PI_AI_ERROR for some HTTP failures. Never
-  // classify unstructured output or message text as a switch instruction.
-  const code = failure.code === 'PI_AI_ERROR' && Number.isInteger(failure.status)
-    ? `HTTP_${failure.status}` : failure.code
-  return failureCodes.includes(code)
+  return failureCodes.includes(normalizedFailureCode(failure))
 }
 
 // V1 only. Expand the old implicit graph once when importing a legacy rule.
@@ -75,7 +90,7 @@ function fallbackChain(fallbacks, start, limit) {
 
 const MAX_SWITCHES = 15
 const TRIGGER_GROUPS = {
-  service: ['SERVER', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504'],
+  service: ['SERVER', 'UPSTREAM_UNAVAILABLE', 'HTTP_500', 'HTTP_502', 'HTTP_503', 'HTTP_504'],
   timeout: ['TIMEOUT', 'HTTP_408'],
   network: ['TRANSPORT', 'STREAM_CLOSED'],
   rate: ['RATE_LIMIT', 'HTTP_429'],
@@ -831,7 +846,7 @@ function pageFactory(form, loadCatalog, t) {
 
 const clientPlugin = {
   name: '@yuchangcq/dsh-model-fallback',
-  inject: ['slots', 'locale', 'configForms', 'remote', 'remote.models'],
+  inject: ['slots', 'locale', 'configForms', 'remote', 'remote:models'],
   apply(ctx) {
     const ns = 'settings.modelFallbackYuchangcq'
     ctx.effect(() => ctx.locale.register(ns, dictionaries), 'model-fallback: settings copy')
